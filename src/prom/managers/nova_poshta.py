@@ -43,9 +43,31 @@ class NovaPoshtaManager(DummyManager):
             raise NotAllowedWarehouseException(
                 delivery_info.get("message") or str(delivery_info.get("errors"))
             )
-        delivery = Delivery.from_np_kwargs(**delivery_info["fields"])
+        if "fields" in delivery_info:
+            delivery = Delivery.from_np_kwargs(**delivery_info["fields"])
+        else:
+            delivery = await self.delivery_from_order(order, delivery_info)
 
         order = await self.receive_order(order)
 
         await self.notify(order, delivery)
         return order
+
+    async def delivery_from_order(self, order: Order, delivery_info: dict) -> Delivery:
+        """Return the delivery note Prom recorded on the order.
+
+        Prom's reply to a created note sometimes lacks "fields" although the
+        note exists, so the note number is read back from the order instead.
+        """
+        logger.warning(
+            "Order %s: delivery_info reply has no 'fields' (keys: %s); "
+            "reading the note number from the order",
+            order.id, sorted(delivery_info),
+        )
+        refreshed = await self.api_client.get_order(order.id)
+        data = refreshed.delivery_provider_data
+        if not (data and data.declaration_number):
+            raise NotAllowedWarehouseException(
+                f"Prom replied without a delivery note (reply keys: {sorted(delivery_info)})"
+            )
+        return Delivery(id=None, number=data.declaration_number, cost=None)
