@@ -134,6 +134,12 @@ class PromAPIClient:
 
         return orders
 
+    async def get_order(self, order_id: int) -> Order:
+        """Fetch one order by its id."""
+        async with self.client.get(f"orders/{order_id}") as resp:
+            response_json = await resp.json()
+        return self._parse_order(response_json["order"])
+
     @staticmethod
     def _parse_order(order_data: dict) -> Order:
         return dacite.from_dict(
